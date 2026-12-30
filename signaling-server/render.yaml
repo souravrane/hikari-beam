@@ -10,5 +10,18 @@ services:
         value: production
       - key: PORT
         value: 3001
+      # TURN relay. Without one, people behind strict networks cannot connect.
+      # Set EITHER the two Cloudflare values OR the three TURN_ values in the
+      # Render dashboard; "sync: false" keeps the secrets out of this file.
+      - key: CLOUDFLARE_TURN_KEY_ID
+        sync: false
+      - key: CLOUDFLARE_TURN_API_TOKEN
+        sync: false
+      - key: TURN_URLS
+        sync: false
+      - key: TURN_USERNAME
+        sync: false
+      - key: TURN_CREDENTIAL
+        sync: false
     domains:
       - hikari-beam-backend.onrender.com

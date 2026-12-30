@@ -1,6 +1,6 @@
 # P2P File Sharing App
 
-A modern, peer-to-peer file sharing application built with Next.js, WebRTC, and Socket.IO. Share files directly between devices without uploading to any server - your files never leave your local network!
+A modern, peer-to-peer file sharing application built with Next.js, WebRTC, and Socket.IO. Share files directly between browsers without uploading them to any server.
 
 ![P2P File Sharing](https://img.shields.io/badge/P2P-File%20Sharing-blue)
 ![Next.js](https://img.shields.io/badge/Next.js-14.2.0-black)
@@ -9,124 +9,88 @@ A modern, peer-to-peer file sharing application built with Next.js, WebRTC, and 
 
 ## ✨ Features
 
-- **🚀 Direct P2P Transfer**: Files are shared directly between devices using WebRTC
-- **🌐 Local Network Support**: Works across your local network (WiFi/LAN)
-- **📱 Multi-Device**: Share between phones, tablets, laptops, and desktops
-- **📊 Real-time Progress**: Live transfer progress and speed monitoring
-- **🎯 Room-based Sharing**: Create rooms and share files with multiple peers
-- **💾 Chunked Transfer**: Large files are split into chunks for reliable transfer
-- **🔒 Secure**: No files are stored on external servers
-- **⚡ Fast**: Direct device-to-device communication for maximum speed
+- **Direct transfer**: the file goes from one browser to the other over a WebRTC data channel. It is never uploaded.
+- **One link**: pick a file, share the room link or its 8 character code.
+- **Several receivers**: everyone who opens the link gets their own transfer, including people who join late.
+- **Survives hiccups**: a dropped connection is repaired by itself and the download carries on from where it stopped. This also covers the sender reloading their page and picking the same file again.
+- **Works in a background tab**: sending is paced by the data channel itself, not by timers the browser slows down.
+- **Honest status**: the room shows whether the server is waking up, who is connected, whether data flows directly or through a relay, and "Delivered" only once the receiver has the whole file.
+- **Relay support**: with a TURN service configured, people behind strict networks can connect too.
 
 ## 🏗️ Architecture
 
 ```
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   Device A      │    │  Signaling      │    │   Device B      │
-│   (Host)        │◄──►│  Server         │◄──►│   (Peer)        │
+│   Sender        │    │  Signaling      │    │   Receiver      │
+│   (browser)     │◄──►│  server         │◄──►│   (browser)     │
 │                 │    │  (Socket.IO)    │    │                 │
-│  Next.js App    │    │  Port 3001      │    │  Next.js App    │
-│  Port 3000      │    │                 │    │  Port 3000      │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
-         │                       │                       │
-         └───────────────────────┼───────────────────────┘
-                                 │
-                    WebRTC Direct Connection
-                    (Files transfer directly)
+         │                                             │
+         └──────────── WebRTC data channel ────────────┘
+                  (direct, or through a TURN relay)
 ```
+
+- **Signaling server** (`signaling-server/`): who is in which room, who is the sender, relaying connection setup messages, handing out STUN and TURN servers. See [its README](signaling-server/README.md).
+- **Web app** (`p2p-share/`): Next.js 14, TypeScript, Tailwind CSS. The sender always opens the connection, one per receiver.
+- **Transfer protocol**: 64 KiB binary frames with an 8 byte header (stream number and chunk index) plus small JSON control messages. The receiver accepts chunks strictly in order, acknowledges each one, and asks again from the next missing chunk after any interruption.
 
 ## 🚀 Quick Start
 
 ### Prerequisites
 
-- **Node.js 18+** - [Download here](https://nodejs.org/)
-- **Modern Browser** - Chrome, Firefox, Safari, or Edge
-- **Local Network** - All devices must be on the same WiFi/LAN
+- **Node.js 18.17 or newer** to run the app. The web app's unit tests need Node 22.18 or newer.
+- **A modern browser**: Chrome, Edge, Firefox or Safari.
 
-### Installation
+### Start everything
 
-1. **Clone the repository**
+```bash
+git clone https://github.com/souravrane/hikari-beam.git
+cd hikari-beam
+chmod +x start.sh
+./start.sh
+```
 
-   ```bash
-   git clone https://github.com/souravrane/hikari-beam.git
-   cd hikari-beam
-   ```
+Then open `http://localhost:3000`.
 
-2. **Start the application**
+### Or start the two parts yourself
 
-   ```bash
-   chmod +x start.sh
-   ./start.sh
-   ```
+```bash
+# Terminal 1: signaling server
+cd signaling-server
+npm install
+npm start
 
-3. **Open in browser**
-   - Go to `http://localhost:3000`
-   - Or use your local IP: `http://YOUR_IP:3000`
-
-### Manual Setup
-
-If you prefer to run the services separately:
-
-1. **Install dependencies and start the signaling server**
-
-   ```bash
-   # Install backend dependencies
-   npm install
-
-   # Start signaling server
-   npm start
-   ```
-
-2. **Start the frontend** (in a new terminal)
-   ```bash
-   cd p2p-share
-   npm install
-   npm run dev
-   ```
+# Terminal 2: web app
+cd p2p-share
+npm install
+npm run dev
+```
 
 ## 📖 How to Use
 
-### For the Host (File Sender)
+**Sending**
 
-1. **Open the app** in your browser
-2. **Click "Create New Room"** to generate a room ID
-3. **Select a file** to share using the file picker
-4. **Share the room URL** with other devices
-5. **Wait for peers** to join and start the transfer
+1. Open the app and choose a file (or drop one on the page).
+2. Copy the link on the next screen and send it to the other person.
+3. Keep the tab open until they show as "Delivered".
 
-### For Peers (File Receivers)
+**Receiving**
 
-1. **Open the room URL** in your browser
-2. **Wait for the host** to select a file
-3. **Accept the file** when prompted
-4. **Watch the download** progress in real-time
+1. Open the link, or type the 8 character code on the start page.
+2. Press Download. The file is saved to your downloads folder when it is complete.
 
-## 🌐 Network Access
+If the sender reloads their page, their browser asks them to pick the file again. Receivers keep what they already have and carry on.
 
-### Local Network Sharing
+## 🌐 Other devices and networks
 
-To share files across devices on your local network:
+- **Over the internet**: deploy both parts (see below) and share the link. Whether two people can connect directly depends on their routers. Configure a TURN relay on the signaling server so it also works on mobile data and strict office networks; the [server README](signaling-server/README.md) explains how.
+- **Other devices on your own WiFi during development**: start the web app with `NEXT_PUBLIC_SIGNALING_SERVER=http://YOUR_IP:3001` and the server with `ALLOWED_ORIGINS=http://YOUR_IP:3000`, then open `http://YOUR_IP:3000` on the other device.
 
-1. **Find your local IP address**:
+### When it does not connect
 
-   ```bash
-   # macOS/Linux
-   ifconfig | grep "inet " | grep -v "127.0.0.1"
-
-   # Windows
-   ipconfig | findstr "IPv4"
-   ```
-
-2. **Access from other devices**:
-   - Use `http://YOUR_IP:3000` instead of `http://localhost:3000`
-   - All devices must be on the same WiFi network
-
-### Troubleshooting Network Issues
-
-- **Check firewall settings** - Ensure ports 3000 and 3001 are not blocked
-- **Verify network connectivity** - All devices must be on the same network
-- **Try refreshing** the page if connections fail
-- **Check browser console** for any error messages
+- "Waking the server": a free hosting plan puts the server to sleep, and the first visit can take up to a minute.
+- "Couldn't connect" with the note that no relay is set up: the two networks block direct connections. Configure TURN.
+- The status line at the top of a room always says what the app is waiting for.
 
 ## 🛠️ Development
 
@@ -134,119 +98,78 @@ To share files across devices on your local network:
 
 ```
 hikari-beam/
-├── package.json               # Root package.json (backend config)
-├── signaling-server/          # Socket.IO signaling server
-│   ├── server.js             # Express + Socket.IO server
-│   └── package.json          # Backend dependencies
-├── p2p-share/                 # Next.js frontend application
-│   ├── app/                   # Next.js app directory
-│   │   ├── components/        # React components
-│   │   └── r/[roomId]/        # Dynamic room pages
-│   ├── lib/                   # Core P2P logic
-│   │   ├── webrtc.ts         # WebRTC connection management
-│   │   ├── signaling.ts      # Socket.IO signaling
-│   │   ├── file-transfer.ts  # File transfer logic
-│   │   └── chunking.ts       # File chunking utilities
-│   └── package.json          # Frontend dependencies
-└── start.sh                  # Development startup script
+├── signaling-server/
+│   ├── server.js          # HTTP + Socket.IO wiring
+│   ├── rooms.js           # Room membership and sender seat
+│   ├── ice.js             # STUN and TURN server list
+│   └── test/              # node --test
+├── p2p-share/
+│   ├── app/
+│   │   ├── page.tsx               # Start page
+│   │   ├── r/[roomId]/page.tsx    # Room
+│   │   └── components/            # DropZone, SenderView, ReceiverView, ...
+│   ├── lib/
+│   │   ├── room-client.ts   # Signaling, peer connections, recovery
+│   │   ├── use-room.ts      # React hook around the room client
+│   │   ├── protocol.ts      # Message and frame formats
+│   │   ├── sender.ts        # Send loop with backpressure
+│   │   ├── flow.ts          # Send window driven by acknowledgements
+│   │   ├── assembler.ts     # In order chunk assembly
+│   │   ├── offer.ts         # What a receiver does with a file announcement
+│   │   ├── links.ts         # When a connection is closed or rebuilt
+│   │   ├── people.ts        # Status line per receiver
+│   │   └── __tests__/       # node --test
+│   └── e2e/                 # Two browser transfer scenarios (headless Chrome)
+└── start.sh
 ```
 
-### Available Scripts
-
-**Backend (Root Directory)**
+### Scripts
 
 ```bash
-npm install          # Install backend dependencies
-npm start            # Start signaling server (production)
-npm run dev          # Start signaling server (development)
-npm run build        # Build frontend for production
-```
+# signaling-server
+npm start            # run the server
+npm test             # unit and integration tests
 
-**Frontend (p2p-share)**
-
-```bash
-cd p2p-share
-npm install          # Install frontend dependencies
-npm run dev          # Start development server
-npm run build        # Build for production
-npm run start        # Start production server
-npm run lint         # Run ESLint
-npm run type-check   # Run TypeScript type checking
+# p2p-share
+npm run dev          # development server
+npm run build        # production build
+npm start            # serve the production build
+npm run lint
+npm run type-check
+npm test             # unit tests (Node 22.18+)
 ```
 
 ### Environment Variables
 
-Create `.env.local` in the `p2p-share` directory:
+Web app (`p2p-share/.env.local`, see `.env.example`):
 
-```bash
-# Optional: Custom signaling server URL
-NEXT_PUBLIC_SIGNALING_SERVER=ws://localhost:3001
-```
+| Variable | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_SIGNALING_SERVER` | Signaling server address. Default `http://localhost:3001`. |
+| `NEXT_PUBLIC_SITE_URL` | Public address of the site, for link previews. Optional. |
+| `NEXT_PUBLIC_FORCE_RELAY` | `1` forces every connection through TURN, to check the relay works. |
 
-## 🔧 Configuration
-
-### Signaling Server
-
-The signaling server runs on port 3001 by default. You can configure it by setting environment variables:
-
-```bash
-HOST=0.0.0.0          # Bind to all interfaces
-PORT=3001             # Server port
-```
-
-### CORS Configuration
-
-The server is configured to accept connections from:
-
-- `http://localhost:3000`
-- `http://127.0.0.1:3000`
-- Any local network IP (192.168.x.x, 10.x.x.x, 172.16-31.x.x)
-
-## 📊 API Endpoints
-
-### Signaling Server
-
-- `GET /health` - Health check endpoint
-- `GET /stats` - Server statistics and room information
-
-### WebSocket Events
-
-**Client to Server:**
-
-- `join` - Join a room
-- `leave` - Leave a room
-- `signal` - Send WebRTC signaling data
-- `file-status` - Update file sharing status
-
-**Server to Client:**
-
-- `joined` - Confirmation of room join
-- `peer-joined` - New peer joined the room
-- `peer-left` - Peer left the room
-- `signal` - WebRTC signaling data from another peer
+Signaling server: `PORT`, `ALLOWED_ORIGINS` and the TURN settings, all described in [its README](signaling-server/README.md).
 
 ## 🚀 Deployment
 
-### Production Build
+The web app and the signaling server are deployed separately and must be updated together: an old web app cannot talk to a new server or the other way round.
 
-1. **Build the frontend**:
+```bash
+# signaling server
+cd signaling-server && npm ci --omit=dev && npm start
 
-   ```bash
-   cd p2p-share
-   npm run build
-   ```
+# web app (NEXT_PUBLIC_ values are read at build time)
+cd p2p-share && npm ci && npm run build && npm start
+```
 
-2. **Start production servers**:
+See [DEPLOYMENT.md](DEPLOYMENT.md) for which service runs where, and [RENDER_DEPLOYMENT.md](RENDER_DEPLOYMENT.md) for the Render steps.
 
-   ```bash
-   # Start signaling server
-   cd signaling-server
-   npm start
+## Known limits
 
-   # Start frontend (in another terminal)
-   cd p2p-share
-   npm start
-   ```
+- Files are assembled in the receiver's memory before saving, so very large files (multiple GB) depend on the device.
+- A receiver who reloads their page starts their download again.
+- Without a TURN relay some pairs of networks cannot connect.
 
 ## 🤝 Contributing
 

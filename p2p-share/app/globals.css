@@ -2,146 +2,145 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Colour tokens. Light is the default; dark follows the system setting. */
 :root {
-  --foreground-rgb: 0, 0, 0;
-  --background-start-rgb: 214, 219, 220;
-  --background-end-rgb: 255, 255, 255;
+  --base: 250 250 247;
+  --surface: 255 255 255;
+  --raised: 243 242 236;
+  --line: 228 226 218;
+  --ink: 23 23 23;
+  --muted: 104 104 100;
+  --accent: 245 182 58;
+  --accent-strong: 233 164 28;
+  --accent-ink: 19 18 9;
+  --success: 26 127 75;
+  --danger: 196 50 30;
+  --hero-from: #000000;
+  --hero-to: #666666;
+  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --foreground-rgb: 255, 255, 255;
-    --background-start-rgb: 0, 0, 0;
-    --background-end-rgb: 0, 0, 0;
+    --base: 19 18 9;
+    --surface: 31 31 31;
+    --raised: 39 39 39;
+    --line: 49 49 49;
+    --ink: 245 245 240;
+    --muted: 163 163 158;
+    --accent: 245 182 58;
+    --accent-strong: 255 200 92;
+    --accent-ink: 19 18 9;
+    --success: 92 214 142;
+    --danger: 255 122 102;
+    --hero-from: #ffffff;
+    --hero-to: #9b9b9b;
+    color-scheme: dark;
   }
 }
 
-body {
-  color: rgb(var(--foreground-rgb));
-  background: linear-gradient(
-      to bottom,
-      transparent,
-      rgb(var(--background-end-rgb))
-    )
-    rgb(var(--background-start-rgb));
-}
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
 
-/* Custom scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-}
+  body {
+    @apply bg-canvas font-sans text-ink antialiased;
+  }
 
-@media (min-width: 768px) {
-  ::-webkit-scrollbar {
-    width: 8px;
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-accent;
   }
 }
 
-::-webkit-scrollbar-track {
-  background: #f1f1f1;
-}
+@layer components {
+  /* Text styles. Every piece of text uses one of these. */
+  .heading-1 { @apply text-6xl font-semibold; }
+  .heading-2 { @apply text-5xl font-semibold; }
+  .heading-3 { @apply text-4xl font-semibold; }
+  .heading-4 { @apply text-3xl font-semibold; }
+  .heading-5 { @apply text-2xl font-semibold; }
+  .heading-6 { @apply text-xl font-semibold; }
+  .title-1 { @apply text-xl font-medium; }
+  .title-2 { @apply text-lg font-medium; }
+  .title-3 { @apply text-base font-medium; }
+  .title-4 { @apply text-sm font-medium; }
+  .title-5 { @apply text-xs font-medium; }
+  .body-1 { @apply text-base font-semibold; }
+  .body-2 { @apply text-base font-medium; }
+  .body-3 { @apply text-base font-normal; }
+  .body-4 { @apply text-sm font-semibold; }
+  .body-5 { @apply text-sm font-medium; }
+  .body-6 { @apply text-sm font-normal; }
+  .button-lg { @apply text-lg font-semibold; }
+  .button-md { @apply text-base font-semibold; }
+  .button-sm { @apply text-sm font-semibold; }
+  .button-xsm { @apply text-xs font-semibold; }
+  .caption-1 { @apply text-sm font-medium; }
+  .caption-2 { @apply text-sm font-normal; }
+  .caption-3 { @apply text-xs font-semibold; }
+  .caption-4 { @apply text-xs font-medium; }
+  .caption-5 { @apply text-xs font-normal; }
 
-::-webkit-scrollbar-thumb {
-  background: #888;
-  border-radius: 4px;
-}
+  .hero-gradient {
+    background-image: linear-gradient(to right, var(--hero-from), var(--hero-to));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #555;
-}
+  .card {
+    @apply rounded-3xl border border-line bg-surface p-4;
+  }
 
-/* Progress bar animations */
-@keyframes pulse-progress {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.7; }
-}
+  .btn {
+    @apply button-md inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2
+      transition-[background-color,color,transform,opacity] duration-300 ease-soft
+      active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
 
-.progress-pulse {
-  animation: pulse-progress 2s ease-in-out infinite;
-}
+  .btn-sm {
+    @apply button-sm px-2 py-1;
+  }
 
-/* Loading spinner */
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
+  .btn-primary {
+    @apply bg-accent text-accent-ink hover:bg-accent-strong;
+  }
 
-.animate-spin-slow {
-  animation: spin 2s linear infinite;
-}
+  .btn-secondary {
+    @apply bg-raised text-ink hover:bg-line;
+  }
 
-/* File drop zone styles */
-.drop-zone {
-  transition: all 0.3s ease;
-}
+  .btn-quiet {
+    @apply text-muted hover:bg-raised hover:text-ink;
+  }
 
-.drop-zone.drag-over {
-  background-color: rgb(59, 130, 246, 0.1);
-  border-color: rgb(59, 130, 246);
-}
+  .field {
+    @apply body-3 w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink
+      transition-[border-color] duration-300 ease-soft placeholder:text-muted;
+  }
 
-/* Peer connection status indicators */
-.peer-status-connecting {
-  @apply bg-yellow-100 text-yellow-800 border-yellow-200;
-}
-
-.peer-status-connected {
-  @apply bg-green-100 text-green-800 border-green-200;
-}
-
-.peer-status-disconnected {
-  @apply bg-red-100 text-red-800 border-red-200;
-}
-
-/* Transfer speed indicator */
-.speed-indicator {
-  font-variant-numeric: tabular-nums;
-}
-
-/* Shimmer animation for skeleton loading */
-@keyframes shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
-}
-
-.animate-shimmer {
-  animation: shimmer 1.5s infinite;
-}
-
-/* Responsive utilities */
-.truncate-mobile {
-  @apply truncate sm:whitespace-normal;
-}
-
-.hide-mobile {
-  @apply hidden sm:block;
-}
-
-.show-mobile {
-  @apply block sm:hidden;
-}
-
-/* Touch-friendly sizing */
-.touch-target {
-  min-height: 44px;
-  min-width: 44px;
-}
-
-@media (min-width: 768px) {
-  .touch-target {
-    min-height: auto;
-    min-width: auto;
+  .skeleton {
+    @apply animate-pulse rounded-lg bg-raised;
   }
 }
 
-/* Large screen optimizations */
-@media (min-width: 1440px) {
-  .container-xl {
-    max-width: 1280px;
-  }
-}
-
-@media (min-width: 1920px) {
-  .container-2xl {
-    max-width: 1536px;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: opacity, background-color, color !important;
   }
 }
