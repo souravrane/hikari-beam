@@ -11,12 +11,10 @@ step Render instructions see [RENDER_DEPLOYMENT.md](RENDER_DEPLOYMENT.md).
 | 2 | Web app (Next.js) | Render, web service `hikari-beam-frontend`, Docker, free plan | `p2p-share/` | Public address: _fill in_ |
 | 3 | TURN relay | Cloudflare Realtime TURN (or any other TURN provider) | no code, only keys | **Not set up yet** |
 | 4 | STUN | Google and Cloudflare public servers | listed in `signaling-server/ice.js` | Nothing to deploy |
-| 5 | Source and auto deploy | GitHub, `souravrane/file-drop`, branch `main` | whole repo | Render is set to redeploy on push to `main` |
+| 5 | Source and auto deploy | GitHub, `souravrane/hikari-beam`, branch `main` | whole repo | Render is set to redeploy on push to `main` |
 
 Service names are the ones in the two `render.yaml` files; check them against
-the Render dashboard. The git remote of this checkout is `souravrane/file-drop`
-while the README and the app link to `souravrane/hikari-beam`; if the
-repository was renamed, update the remote. The live services still run the code from `main`. The
+the Render dashboard. The live services still run the code from `main`. The
 reliability rewrite and new design on branch `bug/ui-formatting` reach them
 only after that branch is merged and both services redeploy.
 
