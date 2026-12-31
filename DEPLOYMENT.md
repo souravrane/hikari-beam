@@ -8,15 +8,14 @@ step Render instructions see [RENDER_DEPLOYMENT.md](RENDER_DEPLOYMENT.md).
 | # | What | Where it runs | Code | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Signaling server (Node + Socket.IO) | Render, web service `p2p-signaling-server`, Docker, free plan | `signaling-server/` | Live at `https://hikari-beam-backend.onrender.com` |
-| 2 | Web app (Next.js) | Render, web service `hikari-beam-frontend`, Docker, free plan | `p2p-share/` | Public address: _fill in_ |
+| 2 | Web app (Next.js) | Render, web service `hikari-beam-frontend`, Docker, free plan | `p2p-share/` | Live at `https://hikari-beam.onrender.com` |
 | 3 | TURN relay | Cloudflare Realtime TURN (or any other TURN provider) | no code, only keys | **Not set up yet** |
 | 4 | STUN | Google and Cloudflare public servers | listed in `signaling-server/ice.js` | Nothing to deploy |
 | 5 | Source and auto deploy | GitHub, `souravrane/hikari-beam`, branch `main` | whole repo | Render is set to redeploy on push to `main` |
 
 Service names are the ones in the two `render.yaml` files; check them against
-the Render dashboard. The live services still run the code from `main`. The
-reliability rewrite and new design on branch `bug/ui-formatting` reach them
-only after that branch is merged and both services redeploy.
+the Render dashboard. Both services run the reliability
+rewrite and new design since pull request 15 was merged on 31 December 2026.
 
 File data never passes through services 1 or 2. It goes browser to browser,
 or through the TURN relay (3) when the two networks block a direct path.
@@ -51,7 +50,7 @@ or through the TURN relay (3) when the two networks block a direct path.
 | Variable | Value | Needed |
 | --- | --- | --- |
 | `NEXT_PUBLIC_SIGNALING_SERVER` | `wss://hikari-beam-backend.onrender.com` | yes |
-| `NEXT_PUBLIC_SITE_URL` | the web app's public address | optional, for link previews |
+| `NEXT_PUBLIC_SITE_URL` | `https://hikari-beam.onrender.com` | for link previews; update it if the address changes |
 | `NEXT_PUBLIC_FORCE_RELAY` | `1` | only temporarily, to test the TURN relay |
 
 ## 3. TURN relay (to do)
