@@ -2,364 +2,153 @@ const express = require("express");
 const { createServer } = require("http");
 const { Server } = require("socket.io");
 const cors = require("cors");
+const { RoomRegistry } = require("./rooms");
+const { createIceProvider } = require("./ice");
 
-const app = express();
-const server = createServer(app);
+const SWEEP_INTERVAL_MS = 5000;
 
-// CORS configuration
-app.use(
-  cors({
-    origin: [
-      "http://localhost:3000",
-      "http://127.0.0.1:3000",
-      /\.onrender\.com$/, // Allow Render domains
-      /\.railway\.app$/, // Allow Railway domains
-      /\.vercel\.app$/, // Allow Vercel domains  
-      /\.netlify\.app$/, // Allow Netlify domains
-      /\.herokuapp\.com$/, // Allow Heroku domains
-    ],
+const DEFAULT_ORIGINS = [
+  /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/,
+  /\.onrender\.com$/,
+  /\.railway\.app$/,
+  /\.vercel\.app$/,
+  /\.netlify\.app$/,
+  /\.herokuapp\.com$/,
+];
+
+function allowedOrigins(env) {
+  const extra = (env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  return [...DEFAULT_ORIGINS, ...extra];
+}
+
+function createSignalingServer({
+  env = process.env,
+  registry = new RoomRegistry(),
+  getIceConfig = createIceProvider(env),
+} = {}) {
+  const app = express();
+  const httpServer = createServer(app);
+  const corsOptions = {
+    origin: allowedOrigins(env),
     methods: ["GET", "POST"],
     credentials: true,
-  })
-);
+  };
 
-const io = new Server(server, {
-  cors: {
-    origin: [
-      "http://localhost:3000",
-      "http://127.0.0.1:3000",
-      /\.onrender\.com$/, // Allow Render domains
-      /\.railway\.app$/, // Allow Railway domains
-      /\.vercel\.app$/, // Allow Vercel domains
-      /\.netlify\.app$/, // Allow Netlify domains
-      /\.herokuapp\.com$/, // Allow Heroku domains
-    ],
-    methods: ["GET", "POST"],
-    credentials: true,
-  },
-  transports: ["websocket", "polling"],
-});
+  app.use(cors(corsOptions));
+  const io = new Server(httpServer, { cors: corsOptions });
 
-// Room and peer management
-const rooms = new Map();
-const peerToRoom = new Map();
+  const broadcast = (roomId) => {
+    const state = registry.snapshot(roomId);
+    if (state) io.to(roomId).emit("room-state", state);
+  };
 
-// Room management helper functions
-function createRoom(roomId) {
-  if (!rooms.has(roomId)) {
-    rooms.set(roomId, {
-      id: roomId,
-      host: null,
-      peers: new Set(),
-      fileId: null,
-      createdAt: Date.now(),
-      lastActivity: Date.now(),
-    });
-  }
-  return rooms.get(roomId);
-}
+  io.on("connection", (socket) => {
+    socket.on("join", async (payload, ack) => {
+      const reply = typeof ack === "function" ? ack : () => {};
+      try {
+        const { roomId, peerId, sessionId, hostToken, claimHost, peerKey } =
+          payload || {};
 
-function addPeerToRoom(roomId, socketId, isHost = false) {
-  const room = createRoom(roomId);
-
-  // Only assign host if room is empty OR if explicitly requested to be host
-  if (room.peers.size === 0) {
-    room.host = socketId;
-    console.log(`🎯 ${socketId} becomes HOST of room ${roomId} (first peer)`);
-  } else if (isHost && room.host !== socketId) {
-    // Allow explicit host takeover only if current host is not in room
-    const currentHostInRoom = room.peers.has(room.host);
-    if (!currentHostInRoom) {
-      room.host = socketId;
-      console.log(`🎯 ${socketId} becomes HOST of room ${roomId} (takeover)`);
-    } else {
-      console.log(
-        `⚠️ ${socketId} tried to become host but ${room.host} is still active`
-      );
-    }
-  }
-
-  room.peers.add(socketId);
-  room.lastActivity = Date.now();
-  peerToRoom.set(socketId, roomId);
-
-  console.log(
-    `📊 Room ${roomId}: host=${room.host}, peers=${Array.from(room.peers).join(
-      ", "
-    )}`
-  );
-
-  return room;
-}
-
-function removePeerFromRoom(socketId) {
-  const roomId = peerToRoom.get(socketId);
-  if (!roomId) return null;
-
-  const room = rooms.get(roomId);
-  if (!room) return null;
-
-  room.peers.delete(socketId);
-  peerToRoom.delete(socketId);
-
-  // If host left, assign new host
-  if (room.host === socketId && room.peers.size > 0) {
-    room.host = room.peers.values().next().value;
-  }
-
-  // Clean up empty rooms
-  if (room.peers.size === 0) {
-    rooms.delete(roomId);
-    return null;
-  }
-
-  room.lastActivity = Date.now();
-  return room;
-}
-
-function getRoomPeers(roomId) {
-  const room = rooms.get(roomId);
-  if (!room) return [];
-
-  return Array.from(room.peers).map((peerId) => ({
-    id: peerId,
-    isHost: peerId === room.host,
-    joinedAt: Date.now(), // In production, track actual join time
-  }));
-}
-
-// Socket.IO connection handling
-io.on("connection", (socket) => {
-  console.log(`Client connected: ${socket.id}`);
-
-  // Join room
-  socket.on("join", (roomId, options = {}) => {
-    try {
-      console.log(`${socket.id} joining room: ${roomId}`, options);
-
-      // Validate room ID
-      if (!roomId || typeof roomId !== "string" || roomId.length !== 8) {
-        socket.emit("error", "Invalid room ID");
-        return;
-      }
-
-      // Leave current room if in one
-      const currentRoomId = peerToRoom.get(socket.id);
-      if (currentRoomId) {
-        socket.leave(currentRoomId);
-        removePeerFromRoom(socket.id);
-      }
-
-      // Join new room
-      socket.join(roomId);
-      const room = addPeerToRoom(
-        roomId,
-        socket.id,
-        options.preferHost || false
-      );
-      const peers = getRoomPeers(roomId);
-      const isHost = room.host === socket.id;
-
-      // Notify the joining peer
-      socket.emit("joined", {
-        roomId,
-        peers: peers.filter((p) => p.id !== socket.id), // Exclude self
-        isHost,
-      });
-
-      // Notify other peers in the room
-      socket.to(roomId).emit("peer-joined", {
-        id: socket.id,
-        isHost,
-        joinedAt: Date.now(),
-      });
-
-      console.log(
-        `${socket.id} joined room ${roomId} as ${isHost ? "host" : "peer"}`
-      );
-      console.log(`Room ${roomId} now has ${room.peers.size} peers`);
-    } catch (error) {
-      console.error("Error joining room:", error);
-      socket.emit("error", "Failed to join room");
-    }
-  });
-
-  // Leave room
-  socket.on("leave", (roomId) => {
-    try {
-      console.log(`${socket.id} leaving room: ${roomId}`);
-
-      socket.leave(roomId);
-      const room = removePeerFromRoom(socket.id);
-
-      if (room) {
-        // Notify other peers
-        socket.to(roomId).emit("peer-left", socket.id);
-        console.log(`${socket.id} left room ${roomId}`);
-      }
-    } catch (error) {
-      console.error("Error leaving room:", error);
-    }
-  });
-
-  // Handle signaling messages
-  socket.on("signal", (data) => {
-    try {
-      const { to, signal } = data;
-
-      if (!to || !signal) {
-        socket.emit("error", "Invalid signal data");
-        return;
-      }
-
-      console.log(`Relaying ${signal.type} from ${socket.id} to ${to}`);
-
-      // Relay signaling message to target peer
-      socket.to(to).emit("signal", {
-        from: socket.id,
-        signal,
-      });
-    } catch (error) {
-      console.error("Error handling signal:", error);
-      socket.emit("error", "Failed to relay signal");
-    }
-  });
-
-  // Handle file sharing status
-  socket.on("file-status", (data) => {
-    try {
-      const roomId = peerToRoom.get(socket.id);
-      if (!roomId) return;
-
-      const room = rooms.get(roomId);
-      if (!room || room.host !== socket.id) return;
-
-      // Update room file status
-      if (data.fileId) {
-        room.fileId = data.fileId;
-      }
-
-      // Broadcast file status to all peers in room
-      socket.to(roomId).emit("file-status", data);
-    } catch (error) {
-      console.error("Error handling file status:", error);
-    }
-  });
-
-  // Handle host reconnection
-  socket.on("host-reconnect", (data) => {
-    try {
-      const { roomId, fileId } = data;
-
-      if (!roomId) return;
-
-      const room = rooms.get(roomId);
-      if (!room) return;
-
-      // Rejoin as host
-      socket.join(roomId);
-      room.host = socket.id;
-      room.peers.add(socket.id);
-      peerToRoom.set(socket.id, roomId);
-
-      if (fileId) {
-        room.fileId = fileId;
-      }
-
-      // Notify all peers that host has rejoined
-      socket.to(roomId).emit("host-rejoined", {
-        fileId: room.fileId,
-      });
-
-      console.log(
-        `Host ${socket.id} rejoined room ${roomId} with file ${fileId}`
-      );
-    } catch (error) {
-      console.error("Error handling host reconnect:", error);
-    }
-  });
-
-  // Handle disconnection
-  socket.on("disconnect", (reason) => {
-    try {
-      console.log(`Client disconnected: ${socket.id} (${reason})`);
-
-      const roomId = peerToRoom.get(socket.id);
-      if (roomId) {
-        const room = removePeerFromRoom(socket.id);
-
-        if (room) {
-          const wasHost = room.host === socket.id;
-
-          // Notify remaining peers
-          socket.to(roomId).emit("peer-left", socket.id);
-
-          if (wasHost) {
-            // Notify peers that host went offline
-            socket.to(roomId).emit("host-status", { isOnline: false });
-          }
-
-          console.log(`Peer ${socket.id} removed from room ${roomId}`);
+        const before = registry.lookup(socket.id);
+        const result = registry.join({
+          roomId,
+          peerId,
+          sessionId,
+          socketId: socket.id,
+          hostToken: hostToken ?? null,
+          claimHost: Boolean(claimHost),
+          peerKey: peerKey ?? null,
+        });
+        if (!result.ok) {
+          reply({ ok: false, error: result.error });
+          return;
         }
+
+        if (before && before.roomId !== roomId) {
+          socket.leave(before.roomId);
+          broadcast(before.roomId);
+        }
+
+        if (result.replacedSocketId) {
+          const old = io.sockets.sockets.get(result.replacedSocketId);
+          if (old) {
+            old.emit("replaced");
+            old.disconnect(true);
+          }
+        }
+
+        socket.join(roomId);
+        const { iceServers, hasTurn } = await getIceConfig();
+        reply({
+          ok: true,
+          role: result.role,
+          state: registry.snapshot(roomId),
+          iceServers,
+          hasTurn,
+        });
+        broadcast(roomId);
+      } catch (error) {
+        console.error("join failed:", error);
+        reply({ ok: false, error: "Could not join the room" });
       }
-    } catch (error) {
-      console.error("Error handling disconnect:", error);
-    }
+    });
+
+    socket.on("signal", (message) => {
+      const sender = registry.lookup(socket.id);
+      if (!sender || !message || typeof message.to !== "string") return;
+      const target = registry.socketOf(sender.roomId, message.to);
+      if (!target) return;
+      io.to(target).emit("signal", { from: sender.peerId, data: message.data });
+    });
+
+    socket.on("leave", () => {
+      const left = registry.leave(socket.id);
+      if (!left) return;
+      socket.leave(left.roomId);
+      broadcast(left.roomId);
+    });
+
+    socket.on("disconnect", () => {
+      const gone = registry.disconnect(socket.id);
+      if (gone) broadcast(gone.roomId);
+    });
   });
-});
 
-// Health check endpoint
-app.get("/health", (req, res) => {
-  res.json({
-    status: "ok",
-    rooms: rooms.size,
-    connections: io.sockets.sockets.size,
-    uptime: process.uptime(),
+  app.get("/health", (req, res) => {
+    res.json({ status: "ok", ...registry.stats(), uptime: process.uptime() });
   });
-});
 
-// Room stats endpoint
-app.get("/stats", (req, res) => {
-  const roomStats = Array.from(rooms.entries()).map(([id, room]) => ({
-    id,
-    peers: room.peers.size,
-    host: room.host,
-    hasFile: !!room.fileId,
-    createdAt: room.createdAt,
-    lastActivity: room.lastActivity,
-  }));
+  const sweeper = setInterval(() => {
+    registry.sweep().forEach(broadcast);
+  }, SWEEP_INTERVAL_MS);
+  sweeper.unref();
 
-  res.json({
-    totalRooms: rooms.size,
-    totalConnections: io.sockets.sockets.size,
-    rooms: roomStats,
+  const close = () =>
+    new Promise((resolve) => {
+      clearInterval(sweeper);
+      io.close(() => resolve());
+    });
+
+  return { app, httpServer, io, registry, close };
+}
+
+if (require.main === module) {
+  const PORT = process.env.PORT || 3001;
+  const { httpServer } = createSignalingServer();
+  httpServer.listen(PORT, () => {
+    const hasTurn = Boolean(
+      process.env.TURN_URLS || process.env.CLOUDFLARE_TURN_KEY_ID
+    );
+    console.log(`Signaling server listening on port ${PORT}`);
+    console.log(
+      hasTurn
+        ? "TURN relay configured"
+        : "No TURN relay configured: peers behind strict NATs will not connect"
+    );
   });
-});
+}
 
-// Cleanup old empty rooms periodically
-setInterval(() => {
-  const now = Date.now();
-  const maxAge = 24 * 60 * 60 * 1000; // 24 hours
-
-  for (const [roomId, room] of rooms.entries()) {
-    if (room.peers.size === 0 && now - room.lastActivity > maxAge) {
-      rooms.delete(roomId);
-      console.log(`Cleaned up old room: ${roomId}`);
-    }
-  }
-}, 60 * 60 * 1000); // Run every hour
-
-const PORT = process.env.PORT || 3001;
-server.listen(PORT, () => {
-  console.log(`🚀 P2P Signaling Server running on port ${PORT}`);
-  
-  // Use Railway URL if available, fallback to localhost for development
-  const isProduction = process.env.NODE_ENV === 'production' || process.env.RAILWAY_ENVIRONMENT;
-  const baseUrl = isProduction && process.env.RAILWAY_PUBLIC_DOMAIN 
-    ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
-    : `http://localhost:${PORT}`;
-  
-  console.log(`🌐 Server URL: ${baseUrl}`);
-  console.log(`💡 Health check: ${baseUrl}/health`);
-  console.log(`📊 Stats: ${baseUrl}/stats`);
-});
+module.exports = { createSignalingServer };

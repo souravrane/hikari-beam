@@ -1,5 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  experimental: {
+    optimizePackageImports: ['@phosphor-icons/react'],
+  },
   webpack: (config) => {
     // Fix for socket.io-client in browser
     config.resolve.fallback = {
